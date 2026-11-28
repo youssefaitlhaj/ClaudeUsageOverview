@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.data/
+.env*
+!.env.example
+.vercel/
+.superpowers/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.DS_Store
+prototype/index.html

@@ -1,0 +1,599 @@
+<title>Claude Usage Overview</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<!-- PROTOTYPE — throwaway. Clickable mock of the PWA (spec: docs/specs/2026-11-28-claude-usage-pwa-design.md).
+     Question it answers: "What should this look like?" Three Overview variants (A Dashboard, B Right now, C Digest)
+     switchable from the floating bar or ←/→. Other screens have one design. Numbers are real aggregates from
+     ~/.claude/projects baked in by gen_data.py; edits (rename/merge/hide, prices, theme) live in memory only. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: fixed sidebar ≥ 860px / bottom tab bar below; content column max 1120px; cards only for grouped data. */
+:root{
+  --bg:#F5F4EE; --surface:#FBFAF6; --surface-2:#EFEDE4; --line:#E3E0D3; --fg:#1F1E1D; --muted:#6B6862;
+  --accent:#C15F3C; --accent-ink:#FFFFFF; --accent-soft:#F3E4DB; --good:#3B7A4A; --warn:#9A5F06; --warn-soft:#F6EAD3;
+  --s-opus:#C15F3C; --s-sonnet:#2F73B5; --s-haiku:#B7860C; --s-fable:#7A5CC7; --s-other:#8C8880;
+  --serif:"Source Serif 4", "Iowan Old Style", Georgia, serif;
+  --sans:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r:10px; --side:232px; --tabs:64px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#1F1E1D; --surface:#262624; --surface-2:#2E2D2A; --line:#3A3935; --fg:#F5F4EE; --muted:#A6A39A;
+  --accent:#E07A55; --accent-ink:#1F1E1D; --accent-soft:#3B2A22; --good:#7FB98C; --warn:#E0A84A; --warn-soft:#3A2F1E;
+  --s-opus:#E07A55; --s-sonnet:#5B9BDB; --s-haiku:#C2902A; --s-fable:#A08AE6; --s-other:#8C8880; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#1F1E1D; --surface:#262624; --surface-2:#2E2D2A; --line:#3A3935; --fg:#F5F4EE; --muted:#A6A39A;
+  --accent:#E07A55; --accent-ink:#1F1E1D; --accent-soft:#3B2A22; --good:#7FB98C; --warn:#E0A84A; --warn-soft:#3A2F1E;
+  --s-opus:#E07A55; --s-sonnet:#5B9BDB; --s-haiku:#C2902A; --s-fable:#A08AE6; --s-other:#8C8880; color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--bg)}
+*{box-sizing:border-box}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.num{font-variant-numeric:tabular-nums}
+h1,h2,h3{font-family:var(--serif);font-weight:500;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(26px,3.2vw,34px);line-height:1.15}
+h2{font-size:20px} h3{font-size:16px}
+.muted{color:var(--muted)} .small{font-size:13px}
+.eyebrow{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:500}
+
+/* shell */
+.side{position:fixed;inset:0 auto 0 0;width:var(--side);padding:calc(env(safe-area-inset-top,0px) + 22px) 14px 18px max(14px,env(safe-area-inset-left,0px));
+  border-right:1px solid var(--line);display:flex;flex-direction:column;gap:4px;background:var(--bg);z-index:20}
+.brand{display:flex;align-items:center;gap:10px;padding:0 10px 18px;font-family:var(--serif);font-size:17px}
+.mark{width:28px;height:28px;border-radius:8px;background:var(--accent);display:grid;place-items:center;flex:none}
+.nav a{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:8px;color:var(--fg);text-decoration:none;font-weight:500}
+.nav a:hover{background:var(--surface-2)}
+.nav a[aria-current="page"]{background:var(--surface-2);box-shadow:inset 3px 0 0 var(--accent)}
+.nav svg{width:19px;height:19px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.side .foot{margin-top:auto;padding:10px;font-size:12.5px;color:var(--muted);display:grid;gap:6px}
+.tabs{display:none}
+main{margin-left:var(--side);padding-block:28px 120px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1120px;margin:0 auto;display:grid;gap:22px}
+@media (min-width:860px){main{padding-left:36px;padding-right:max(36px,env(safe-area-inset-right,0px))}}
+@media (max-width:859px){
+  .side{display:none} main{margin-left:0;padding-block:18px calc(var(--tabs) + 96px + env(safe-area-inset-bottom,0px))}
+  .tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:20;background:color-mix(in oklab,var(--bg) 92%,transparent);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);
+    padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+  .tabs a{flex:1;display:grid;justify-items:center;gap:2px;padding:6px 0;min-height:48px;color:var(--muted);text-decoration:none;font-size:11px;font-weight:500}
+  .tabs a[aria-current="page"]{color:var(--accent)}
+  .tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+}
+
+/* page header */
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px}
+.head .titles{display:grid;gap:4px;min-width:0}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.seg{display:inline-flex;background:var(--surface-2);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;padding:6px 11px;border-radius:7px;font-size:13px;font-weight:500;color:var(--muted);min-height:32px}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgb(0 0 0/.08)}
+.pill{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;padding:5px 10px;border-radius:999px;background:var(--surface-2);color:var(--muted);white-space:nowrap}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--good)}
+.pill.stale{background:var(--warn-soft);color:var(--warn)} .pill.stale .dot{background:var(--warn)}
+
+/* surfaces */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px;min-width:0}
+.card > header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.grid{display:grid;gap:18px}
+@media (min-width:980px){.g-2-1{grid-template-columns:2fr 1fr}.g-1-1{grid-template-columns:1fr 1fr}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.kpi{background:var(--surface);padding:16px 18px;display:grid;gap:4px;min-width:0}
+.kpi .v{font-family:var(--serif);font-size:28px;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi .h{font-size:12.5px;color:var(--muted)}
+.btn{border:1px solid var(--line);background:var(--surface);padding:8px 14px;border-radius:8px;font-weight:500;font-size:14px;min-height:40px}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.05)}
+.btn.ghost{border-color:transparent;background:transparent}
+.link{color:var(--accent);text-decoration:none;font-weight:500;background:none;border:0;padding:0}
+.link:hover{text-decoration:underline}
+.banner{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:var(--r);background:var(--warn-soft);color:var(--warn);font-size:14px}
+
+/* tables & lists */
+.tbl-wrap{overflow-x:auto;margin:0 -18px;padding:0 18px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:500;color:var(--muted);text-align:left;font-size:12.5px;padding:0 10px 10px;white-space:nowrap}
+th button{background:none;border:0;padding:0;color:inherit;font:inherit}
+th button[aria-sort]{color:var(--fg)}
+td{padding:11px 10px;border-top:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{padding-left:0} th:last-child,td:last-child{padding-right:0}
+td.r,th.r{text-align:right}
+tr.click{cursor:pointer} tr.click:hover td{background:var(--surface-2)}
+.share{display:block;height:4px;border-radius:2px;background:var(--accent);margin-top:6px;opacity:.85}
+.list{display:grid}
+.row{display:grid;grid-template-columns:1fr auto;gap:4px 14px;padding:12px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit;align-items:center}
+.row:first-child{border-top:0}
+.row:hover .t{color:var(--accent)}
+.row .t{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .m{font-size:13px;color:var(--muted);grid-column:1}
+.row .v{grid-row:1/3;grid-column:2;text-align:right;font-variant-numeric:tabular-nums}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--fg)}
+.sw{width:9px;height:9px;border-radius:3px;flex:none}
+
+/* charts */
+.chart{width:100%;min-height:200px;position:relative}
+.chart svg{display:block;width:100%;overflow:visible}
+.axis{fill:var(--muted);font-size:11px;font-family:var(--sans)}
+.grid-l{stroke:var(--line);stroke-width:1}
+.tip{position:fixed;z-index:50;pointer-events:none;background:var(--fg);color:var(--bg);font-size:12.5px;padding:7px 10px;border-radius:8px;max-width:260px;line-height:1.4;box-shadow:0 6px 20px rgb(0 0 0/.18)}
+.stack{display:flex;gap:2px;height:12px;border-radius:4px;overflow:hidden;margin:4px 0 14px}
+.legend{display:grid;gap:8px}
+.legend .li{display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;align-items:center;font-size:14px}
+.meter{height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden}
+.meter > i{display:block;height:100%;background:var(--accent);border-radius:4px}
+
+/* variant B */
+.now{display:grid;gap:18px}
+@media (min-width:980px){.now{grid-template-columns:minmax(300px,380px) 1fr;align-items:start}}
+.ring{display:grid;place-items:center;position:relative;margin:4px auto 0;max-width:260px}
+.ring .c{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:2px}
+.ring .big{font-family:var(--serif);font-size:40px;line-height:1}
+.bars{display:grid;gap:12px}
+.bar{display:grid;gap:5px}
+.bar .lab{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.bar .track{height:10px;border-radius:5px;background:var(--surface-2);overflow:hidden}
+.bar .fill{height:100%;border-radius:5px;background:var(--accent)}
+
+/* variant C */
+.digest{max-width:760px;margin:0 auto;display:grid;gap:34px}
+.lede{font-family:var(--serif);font-size:clamp(22px,3vw,30px);line-height:1.35;font-weight:400;text-wrap:pretty}
+.lede b{font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+.receipt{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:26px clamp(18px,4vw,34px);font-variant-numeric:tabular-nums;
+  background-image:linear-gradient(var(--surface),var(--surface)),repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 12px);background-size:100% calc(100% - 2px),100% 2px;background-repeat:no-repeat;background-position:top,bottom}
+.receipt .ln{display:flex;align-items:baseline;gap:8px;padding:5px 0;font-size:15px}
+.receipt .ln .dots{flex:1;border-bottom:1px dotted var(--muted);transform:translateY(-4px);min-width:20px}
+.receipt .ln.sub{border-top:1px solid var(--line);margin-top:8px;padding-top:12px;font-weight:600}
+.receipt .ln.total{font-family:var(--serif);font-size:22px}
+.strip{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px}
+.strip i{aspect-ratio:1;border-radius:3px;background:var(--surface-2);display:block;max-width:100%}
+
+/* switcher */
+.switcher{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:40;display:flex;align-items:center;gap:4px;
+  background:#111;color:#fff;border-radius:999px;padding:5px;box-shadow:0 8px 28px rgb(0 0 0/.3);font-size:13px;font-weight:500;white-space:nowrap}
+.switcher button{background:transparent;border:0;color:#fff;width:34px;height:34px;border-radius:50%;font-size:16px}
+.switcher button:hover{background:#333}
+.switcher span{padding:0 8px;min-width:150px;text-align:center}
+@media (max-width:859px){.switcher{bottom:calc(var(--tabs) + 14px + env(safe-area-inset-bottom,0px))}}
+
+/* misc */
+.field{display:grid;gap:6px;font-size:14px}
+.field input,.field select{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-height:42px;width:100%}
+.form{display:grid;gap:14px}
+@media (min-width:700px){.form.two{grid-template-columns:1fr 1fr}}
+.overlay{position:fixed;inset:0;background:rgb(0 0 0/.4);z-index:60;display:grid;place-items:center;padding:16px}
+.modal{background:var(--surface);border-radius:14px;padding:22px;width:min(440px,100%);display:grid;gap:16px;box-shadow:0 20px 60px rgb(0 0 0/.3)}
+.token{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:var(--surface-2);padding:10px 12px;border-radius:8px;overflow-x:auto;white-space:nowrap}
+.signin{min-height:100%;display:grid;place-items:center;padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+.signin .box{width:min(380px,100%);display:grid;gap:18px;text-align:center}
+.heat svg rect{shape-rendering:crispEdges}
+.toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(16px + env(safe-area-inset-top,0px));background:var(--fg);color:var(--bg);padding:9px 14px;border-radius:9px;font-size:14px;z-index:70}
+@media (prefers-reduced-motion:no-preference){.view{animation:in .18s ease-out}@keyframes in{from{opacity:.4;transform:translateY(4px)}}}
+</style>
+
+<nav class="side" aria-label="Main">
+  <div class="brand"><span class="mark"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="9" width="3" height="5" rx="1" fill="var(--accent-ink)"/><rect x="6.5" y="6" width="3" height="8" rx="1" fill="var(--accent-ink)"/><rect x="11" y="2" width="3" height="12" rx="1" fill="var(--accent-ink)"/></svg></span>Usage Overview</div>
+  <div class="nav" id="nav"></div>
+  <div class="foot"><span id="sideSync"></span><span>Prototype · data baked in at sync time</span></div>
+</nav>
+<main><div class="wrap view" id="view"></div></main>
+<nav class="tabs" id="tabs" aria-label="Main"></nav>
+<div class="switcher" id="switcher" hidden>
+  <button type="button" data-action="variant" data-dir="-1" aria-label="Previous variant">←</button>
+  <span id="variantLabel"></span>
+  <button type="button" data-action="variant" data-dir="1" aria-label="Next variant">→</button>
+</div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+const D = /*__DATA__*/null;
+
+/* ---------- state (in memory; theme/variant/range remembered per browser) ---------- */
+const store = { get(k,d){try{const v=localStorage.getItem('cuo-'+k);return v==null?d:JSON.parse(v)}catch{return d}}, set(k,v){try{localStorage.setItem('cuo-'+k,JSON.stringify(v))}catch{}} };
+const S = {
+  range: store.get('range','30d'), variant: store.get('variant','A'), theme: store.get('theme','system'),
+  metric:'cost', sort:{key:'cost',dir:-1}, filters:{project:'',family:'',minCost:0},
+  names:{}, merged:{}, hidden:new Set(), calib:[], plan:{name:'Pro',price:20}, idle:300,
+  prices: JSON.parse(JSON.stringify(D.prices)), signedIn:true, tokens:[],
+};
+const VARIANTS = [['A','Dashboard'],['B','Right now'],['C','Digest']];
+
+/* ---------- formatting ---------- */
+const fmtUsd = n => n==null ? '—' : (n>0 && n<.01) ? '< $0.01' : '$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtUsd0 = n => '$'+Math.round(n).toLocaleString('en-US');
+const fmtTok = n => n<1e3 ? String(Math.round(n)) : n<1e6 ? (n/1e3).toFixed(n<1e4?1:0).replace(/\.0$/,'')+'K' : n<1e9 ? (n/1e6).toFixed(n<1e7?1:0).replace(/\.0$/,'')+'M' : (n/1e9).toFixed(1).replace(/\.0$/,'')+'B';
+const fmtDur = s => s<60 ? Math.round(s)+'s' : s<3600 ? Math.round(s/60)+'m' : Math.floor(s/3600)+'h '+String(Math.round(s%3600/60)).padStart(2,'0')+'m';
+const fmtRel = (d,now=new Date()) => { const s=(now-d)/1e3; return s<90?'just now':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':Math.round(s/86400)+'d ago'; };
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const addDays = (s,n) => { const d=new Date(s+'T12:00:00'); d.setDate(d.getDate()+n); return iso(d); };
+const dayLabel = (s,o={month:'short',day:'numeric'}) => new Date(s+'T12:00:00').toLocaleDateString('en-US',o);
+
+/* ---------- data model ---------- */
+const FAM = m => m.includes('opus')?'Opus':m.includes('sonnet')?'Sonnet':m.includes('haiku')?'Haiku':m.includes('fable')?'Fable':'Other';
+const FAMS = ['Opus','Sonnet','Haiku','Fable'];
+const famColor = f => `var(--s-${f.toLowerCase()})`;
+const priceFor = m => { let best=null; for(const k in S.prices) if(m.startsWith(k) && (!best||k.length>best.length)) best=k; return best?S.prices[best]:null; };
+// daily row: [day, proj, model, fast, seedCost, input, output, cacheRead, write5m, write1h, calls]; cost recomputed from the editable price table
+const ROWS = D.daily.map(r => ({ day:r[0], p:r[1], model:D.models[r[2]], fast:!!r[3], i:r[5], o:r[6], cr:r[7], w5:r[8], w1:r[9], w:r[8]+r[9], calls:r[10] }));
+const rowCost = r => { const p=priceFor(r.model); if(!p) return null; return (r.i*p[0]+r.o*p[1]+r.cr*p[2]+r.w5*p[3]+r.w1*p[4])/1e6*(r.fast?2:1); };
+const SESS = D.sessions.map(s => ({ id:s[0], p:s[1], start:s[2], end:s[3], active:s[4], claude:s[5], cost:s[6], tok:s[7], models:s[8].map(i=>D.models[i]), side:s[9], calls:s[10], branch:s[11] }));
+const canon = p => { let q=p; while(S.merged[q]!=null) q=S.merged[q]; return q; };
+const pname = p => S.names[p] ?? D.projects[p].name;
+const visible = p => !S.hidden.has(canon(p));
+const TODAY = iso(new Date());
+const FIRST = ROWS.length ? ROWS[0].day : TODAY;
+const LAST_SYNC = new Date(D.generatedAt);
+
+function range(){
+  const k=S.range, to=TODAY;
+  const from = k==='today'?TODAY : k==='7d'?addDays(TODAY,-6) : k==='30d'?addDays(TODAY,-29) : FIRST;
+  return {k, from, to, days: Math.round((new Date(to)-new Date(from))/864e5)+1};
+}
+const inR = (day,R) => day>=R.from && day<=R.to;
+function totals(R, proj=null){
+  const t={cost:0,unpriced:0,i:0,o:0,cr:0,w:0,active:0,claude:0,sessions:0,side:0,fam:{}};
+  for(const r of ROWS){ if(!inR(r.day,R)||!visible(r.p)) continue; if(proj!=null&&canon(r.p)!==proj) continue;
+    const c=rowCost(r), tok=r.i+r.o+r.cr+r.w; if(c==null) t.unpriced+=tok; else t.cost+=c;
+    t.i+=r.i;t.o+=r.o;t.cr+=r.cr;t.w+=r.w; const f=FAM(r.model); (t.fam[f]??={cost:0,tok:0}); t.fam[f].cost+=c||0; t.fam[f].tok+=tok; }
+  for(const s of SESS){ if(!inR(s.start.slice(0,10),R)||!visible(s.p)) continue; if(proj!=null&&canon(s.p)!==proj) continue;
+    t.active+=s.active;t.claude+=s.claude;t.sessions++;t.side+=s.side; }
+  t.tok=t.i+t.o+t.cr+t.w; t.sideShare = t.cost? Math.min(1,t.side/t.cost):0; return t;
+}
+function series(R, proj=null){
+  const m=new Map(); for(let d=R.from; d<=R.to; d=addDays(d,1)) m.set(d,{day:d,cost:0,tok:0});
+  for(const r of ROWS){ if(!m.has(r.day)||!visible(r.p)) continue; if(proj!=null&&canon(r.p)!==proj) continue; const x=m.get(r.day); x.cost+=rowCost(r)||0; x.tok+=r.i+r.o+r.cr+r.w; }
+  return [...m.values()];
+}
+function projects(R){
+  const m=new Map();
+  const get=p=>{ if(!m.has(p)) m.set(p,{p,name:pname(p),cost:0,tok:0,active:0,sessions:0,last:''}); return m.get(p); };
+  for(const r of ROWS){ if(!visible(r.p)) continue; const x=get(canon(r.p)); if(r.day>x.last) x.last=r.day; if(!inR(r.day,R)) continue; x.cost+=rowCost(r)||0; x.tok+=r.i+r.o+r.cr+r.w; }
+  for(const s of SESS){ if(!visible(s.p)||!inR(s.start.slice(0,10),R)) continue; const x=get(canon(s.p)); x.active+=s.active; x.sessions++; }
+  return [...m.values()];
+}
+function activeDays(){ const s=new Set(); for(const r of ROWS) if(visible(r.p)) s.add(r.day); return s; }
+function streaks(){
+  const days=activeDays(); let cur=0, d=days.has(TODAY)?TODAY:addDays(TODAY,-1); while(days.has(d)){cur++; d=addDays(d,-1);}
+  let longest=0, run=0, prev=null; for(const x of [...days].sort()){ run = prev && addDays(prev,1)===x ? run+1 : 1; longest=Math.max(longest,run); prev=x; }
+  return {cur,longest,days:days.size};
+}
+function limits(){
+  const now=new Date(), L=D.limits, ceil=S.calib.length? S.calib.slice().sort((a,b)=>a-b)[Math.floor(S.calib.length/2)] : null;
+  let five=null; if(L.fiveHour){ const st=new Date(L.fiveHour.start), en=new Date(L.fiveHour.end); if(now<en) five={...L.fiveHour, st, en, left:(en-now)/1e3, elapsed:Math.min(1,(now-st)/(en-st))}; }
+  const wkOld=L.weekly.oldest?new Date(L.weekly.oldest):null, wkReset = wkOld? Math.max(0,(+wkOld+7*864e5-now)/1e3):0;
+  return {five, weekly:{...L.weekly, reset:wkReset}, ceil, pct: five&&ceil? Math.min(100,five.tokens/ceil*100):null};
+}
+
+/* ---------- charts (hand-built SVG) ---------- */
+const CHARTS = new Map(); let chartSeq=0;
+const chart = (fn,args,h=220) => { const id='c'+(++chartSeq); CHARTS.set(id,{fn,args,h}); return `<div class="chart" id="${id}" style="min-height:${h}px"></div>`; };
+function drawCharts(){ for(const [id,c] of CHARTS){ const el=document.getElementById(id); if(!el){CHARTS.delete(id);continue;} el.innerHTML=c.fn(el.clientWidth||600,c.h,...c.args); } }
+const nice = v => { if(v<=0) return 1; const e=10**Math.floor(Math.log10(v)), f=v/e; return (f<=1?1:f<=2?2:f<=5?5:10)*e; };
+function barChart(W,H,data,metric){
+  const pad={l:44,r:6,t:10,b:26}, iw=W-pad.l-pad.r, ih=H-pad.t-pad.b, val=d=>metric==='cost'?d.cost:d.tok, fmt=metric==='cost'?(v=>v>=100?fmtUsd0(v):fmtUsd(v)):fmtTok;
+  const max=nice(Math.max(...data.map(val),0)), step=iw/Math.max(1,data.length), bw=Math.max(2,Math.min(28,step*.68));
+  let g=''; for(let i=0;i<=3;i++){ const v=max*i/3, y=pad.t+ih-ih*i/3; g+=`<line class="grid-l" x1="${pad.l}" x2="${W-pad.r}" y1="${y}" y2="${y}"/><text class="axis" x="${pad.l-8}" y="${y+4}" text-anchor="end">${i?fmt(v):'0'}</text>`; }
+  const every=Math.ceil(data.length/Math.max(2,Math.floor(iw/64)));
+  let bars='', labs='';
+  data.forEach((d,i)=>{ const v=val(d), h=v?Math.max(2,ih*v/max):0, x=pad.l+step*i+(step-bw)/2, y=pad.t+ih-h, r=Math.min(4,bw/2,h);
+    if(h) bars+=`<path d="M${x},${pad.t+ih}V${y+r}Q${x},${y} ${x+r},${y}H${x+bw-r}Q${x+bw},${y} ${x+bw},${y+r}V${pad.t+ih}Z" fill="var(--accent)"/>`;
+    bars+=`<rect x="${pad.l+step*i}" y="${pad.t}" width="${step}" height="${ih}" fill="transparent" data-tip="${esc(dayLabel(d.day,{weekday:'short',month:'short',day:'numeric'}))}<br><b>${fmtUsd(d.cost)}</b> · ${fmtTok(d.tok)} tokens"/>`;
+    if(i%every===0 || i===data.length-1 && data.length<40) labs+=`<text class="axis" x="${pad.l+step*i+step/2}" y="${H-6}" text-anchor="middle">${data.length===1?'Today':dayLabel(d.day)}</text>`; });
+  return `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Daily ${metric}">${g}<line x1="${pad.l}" x2="${W-pad.r}" y1="${pad.t+ih}" y2="${pad.t+ih}" stroke="var(--muted)" stroke-opacity=".5"/>${bars}${labs}</svg>`;
+}
+function heatmap(W,H){
+  const days=new Map(); for(const r of ROWS){ if(!visible(r.p)) continue; days.set(r.day,(days.get(r.day)||0)+(rowCost(r)||0)); }
+  const vals=[...days.values()].filter(v=>v>0).sort((a,b)=>a-b), q=k=>vals[Math.floor((vals.length-1)*k)]||0, cuts=[q(.25),q(.5),q(.75)];
+  const lvl=v=>!v?0:v<=cuts[0]?1:v<=cuts[1]?2:v<=cuts[2]?3:4, mix=['var(--surface-2)','color-mix(in oklab,var(--accent) 30%,var(--surface-2))','color-mix(in oklab,var(--accent) 55%,var(--surface-2))','color-mix(in oklab,var(--accent) 78%,var(--surface-2))','var(--accent)'];
+  const cell=13, gap=3, left=30, top=18, end=new Date(TODAY+'T12:00:00'); const dow=(end.getDay()+6)%7; const start=addDays(TODAY,-(52*7+dow));
+  let out='', lastMonth=-1;
+  for(let w=0; w<53; w++) for(let d=0; d<7; d++){ const day=addDays(start,w*7+d); if(day>TODAY) continue; const v=days.get(day)||0;
+    out+=`<rect x="${left+w*(cell+gap)}" y="${top+d*(cell+gap)}" width="${cell}" height="${cell}" rx="3" fill="${mix[lvl(v)]}" data-tip="${dayLabel(day,{weekday:'short',month:'short',day:'numeric',year:'numeric'})}<br><b>${v?fmtUsd(v):'No usage'}</b>"/>`;
+    const m=new Date(day+'T12:00:00').getMonth(); if(d===0 && m!==lastMonth){ lastMonth=m; out+=`<text class="axis" x="${left+w*(cell+gap)}" y="11">${dayLabel(day,{month:'short'})}</text>`; } }
+  ['Mon','','Wed','','Fri','',''].forEach((l,i)=>{ if(l) out+=`<text class="axis" x="0" y="${top+i*(cell+gap)+10}">${l}</text>`; });
+  const w=left+53*(cell+gap);
+  return `<div class="tbl-wrap heat" id="heatScroll"><svg viewBox="0 0 ${w} ${top+7*(cell+gap)}" width="${w}" height="${top+7*(cell+gap)}" style="width:${w}px" role="img" aria-label="Daily cost, last 12 months">${out}</svg></div>
+    <div class="chips small muted" style="margin-top:10px;align-items:center">Less ${mix.map(c=>`<span class="sw" style="background:${c};width:12px;height:12px"></span>`).join('')} More · levels are quartiles of active days</div>`;
+}
+function hourGrid(W){
+  const g=D.hourWeekday, max=Math.max(...g.flat(),1), labels=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], left=34, cw=Math.max(10,Math.min(28,(W-left)/24-2)), ch=Math.min(22,cw);
+  let out=''; g.forEach((row,d)=>{ out+=`<text class="axis" x="0" y="${16+d*(ch+3)+ch/2+4}">${labels[d]}</text>`;
+    row.forEach((v,h)=>{ const a=v/max; out+=`<rect x="${left+h*(cw+2)}" y="${16+d*(ch+3)}" width="${cw}" height="${ch}" rx="3" fill="${v?`color-mix(in oklab,var(--accent) ${Math.round(18+a*82)}%,var(--surface-2))`:'var(--surface-2)'}" data-tip="${labels[d]} ${String(h).padStart(2,'0')}:00<br><b>${fmtTok(v)} tokens</b> (all time)"/>`; }); });
+  [0,6,12,18,23].forEach(h=>out+=`<text class="axis" x="${left+h*(cw+2)+cw/2}" y="10" text-anchor="middle">${String(h).padStart(2,'0')}</text>`);
+  const w=left+24*(cw+2); return `<svg viewBox="0 0 ${w} ${16+7*(ch+3)}" height="${16+7*(ch+3)}" style="max-width:${w}px" role="img" aria-label="Tokens by hour and weekday">${out}</svg>`;
+}
+function ring(pct, label, sub){
+  const r=92, c=2*Math.PI*r, off=c*(1-Math.max(0,Math.min(1,pct)));
+  return `<div class="ring"><svg viewBox="0 0 220 220" width="220" height="220" aria-hidden="true"><circle cx="110" cy="110" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="14"/>
+    <circle cx="110" cy="110" r="${r}" fill="none" stroke="var(--accent)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}" transform="rotate(-90 110 110)"/></svg>
+    <div class="c"><span class="big num">${label}</span><span class="small muted">${sub}</span></div></div>`;
+}
+function modelBreakdown(t){
+  const fams=FAMS.filter(f=>t.fam[f]).concat(t.fam.Other?['Other']:[]), total=fams.reduce((a,f)=>a+t.fam[f].cost,0)||1;
+  if(!fams.length) return `<p class="muted">No usage in this range.</p>`;
+  return `<div class="stack" role="img" aria-label="Cost share by model family">${fams.map(f=>`<span style="flex:${t.fam[f].cost||.0001};background:${famColor(f)}" data-tip="${f}<br><b>${fmtUsd(t.fam[f].cost)}</b>"></span>`).join('')}</div>
+   <div class="legend">${fams.map(f=>`<div class="li"><span class="sw" style="background:${famColor(f)}"></span><span>${f}</span><span class="muted small num">${fmtTok(t.fam[f].tok)}</span><span class="num" style="min-width:84px;text-align:right">${fmtUsd(t.fam[f].cost)} <span class="muted small">${Math.round(t.fam[f].cost/total*100)}%</span></span></div>`).join('')}</div>`;
+}
+
+/* ---------- shared bits ---------- */
+const ICONS = {
+  overview:'<svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/></svg>',
+  projects:'<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  sessions:'<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
+  activity:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7.5 13h2M11 13h2M14.5 13h2M7.5 17h2M11 17h2"/></svg>',
+  preferences:'<svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+};
+const NAV=[['overview','Overview'],['projects','Projects'],['sessions','Sessions'],['activity','Activity'],['preferences','Settings']];
+function syncPill(){ const stale=(Date.now()-LAST_SYNC)/36e5>24; return `<span class="pill ${stale?'stale':''}" title="${stale?'Run claude-usage sync on your Mac':'Data from your last sync'}"><span class="dot"></span>Synced ${fmtRel(LAST_SYNC)}</span>`; }
+function rangePicker(){ return `<div class="seg" role="group" aria-label="Date range">${[['today','Today'],['7d','7 days'],['30d','30 days'],['all','All time']].map(([k,l])=>`<button type="button" data-action="range" data-k="${k}" aria-pressed="${S.range===k}">${l}</button>`).join('')}</div>`; }
+const rangeWord = () => ({today:'today','7d':'in the last 7 days','30d':'in the last 30 days',all:'since '+dayLabel(FIRST,{month:'long',day:'numeric'})})[S.range];
+const planMultiple = (cost,R) => cost / (S.plan.price * Math.max(1,R.days/30));
+function limitCard(compact=false){
+  const L=limits(); const five=L.five;
+  return `<section class="card"><header><h3>Plan limits</h3><span class="small muted">estimated from local logs</span></header>
+   <div class="bars">
+    <div class="bar"><div class="lab"><span>5-hour window</span><span class="num">${five?`${fmtTok(five.tokens)} · ${fmtUsd(five.cost)}`:'Idle'}</span></div>
+      <div class="track"><div class="fill" style="width:${five?(L.pct??five.elapsed*100):0}%;${L.pct==null?'opacity:.45':''}"></div></div>
+      <div class="small muted">${five? (L.pct!=null? `${Math.round(L.pct)}% of your calibrated ceiling · resets in ${fmtDur(five.left)}` : `Resets in ${fmtDur(five.left)} (${five.en.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}) · bar shows time elapsed`) : 'No active window. The next one starts with your next message.'}</div></div>
+    <div class="bar"><div class="lab"><span>Last 7 days</span><span class="num">${fmtTok(L.weekly.tokens)} · ${fmtUsd(L.weekly.cost)}</span></div>
+      <div class="small muted">Oldest usage drops off in ${fmtDur(L.weekly.reset)}</div></div>
+   </div>
+   ${compact?'':`<div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" type="button" data-action="calibrate" ${five?'':'disabled'}>I hit my limit</button><span class="small muted">${S.calib.length?`${S.calib.length} calibration${S.calib.length>1?'s':''} recorded`:'Tap when Claude Code says you’ve hit the limit. The app learns your real ceiling.'}</span></div>`}
+  </section>`;
+}
+function sessionRow(s){ return `<a class="row" href="#session-${s.id}"><span class="t">${esc(pname(canon(s.p)))} <span class="muted small">· ${dayLabel(s.start.slice(0,10))} ${s.start.slice(11,16)}</span></span>
+  <span class="m">${fmtDur(s.active)} active · ${fmtTok(s.tok)} tokens · ${[...new Set(s.models.map(FAM))].join(', ')}</span><span class="v">${fmtUsd(s.cost)}</span></a>`; }
+
+/* ---------- views ---------- */
+function vOverview(){
+  const R=range(), t=totals(R), ps=projects(R).filter(p=>p.cost>0||p.sessions).sort((a,b)=>b.cost-a.cost), unpriced=Object.keys(t.fam).length && t.unpriced>0;
+  const head=(title,sub)=>`<div class="head"><div class="titles"><span class="eyebrow">Overview</span><h1>${title}</h1>${sub?`<span class="muted">${sub}</span>`:''}</div><div class="controls">${rangePicker()}${syncPill()}</div></div>`;
+  const banner = unpriced?`<div class="banner">Some usage is from a model with no price yet. <a class="link" href="#preferences">Add a price</a></div>`:'';
+  if(S.variant==='A'){
+    const mult=planMultiple(t.cost,R);
+    return head('Your Claude Code usage') + banner + `
+    <div class="kpis">
+      <div class="kpi"><span class="eyebrow">API-equivalent cost</span><span class="v">${fmtUsd(t.cost)}</span><span class="h">${t.sessions} sessions</span></div>
+      <div class="kpi"><span class="eyebrow">Plan value</span><span class="v">${mult.toFixed(1)}×</span><span class="h">vs. ${fmtUsd0(S.plan.price)}/mo ${S.plan.name}</span></div>
+      <div class="kpi"><span class="eyebrow">Active time</span><span class="v">${fmtDur(t.active)}</span><span class="h">Claude worked ${fmtDur(t.claude)}</span></div>
+      <div class="kpi"><span class="eyebrow">Tokens</span><span class="v">${fmtTok(t.tok)}</span><span class="h">${fmtTok(t.o)} output · ${t.tok?Math.round(t.cr/t.tok*100):0}% cache reads</span></div>
+    </div>
+    <div class="grid g-2-1">
+      <section class="card"><header><h3>Daily ${S.metric==='cost'?'cost':'tokens'}</h3><div class="seg">${[['cost','Cost'],['tok','Tokens']].map(([k,l])=>`<button type="button" data-action="metric" data-k="${k}" aria-pressed="${S.metric===k}">${l}</button>`).join('')}</div></header>${chart(barChart,[series(R),S.metric],230)}</section>
+      ${limitCard()}
+    </div>
+    <div class="grid g-2-1">
+      <section class="card"><header><h3>Projects</h3><a class="link small" href="#projects">See all</a></header>
+        <div class="tbl-wrap"><table><thead><tr><th>Project</th><th class="r">Cost</th><th class="r">Active</th><th class="r">Sessions</th></tr></thead><tbody>
+        ${ps.slice(0,6).map(p=>`<tr class="click" data-href="#project-${p.p}"><td>${esc(p.name)}<span class="share" style="width:${t.cost?Math.max(2,p.cost/t.cost*100):0}%"></span></td><td class="r num">${fmtUsd(p.cost)}</td><td class="r num">${fmtDur(p.active)}</td><td class="r num">${p.sessions}</td></tr>`).join('') || `<tr><td colspan="4" class="muted">No usage ${rangeWord()}.</td></tr>`}
+        </tbody></table></div></section>
+      <section class="card"><header><h3>Models</h3><span class="small muted">share of cost</span></header>${modelBreakdown(t)}</section>
+    </div>`;
+  }
+  if(S.variant==='B'){
+    const L=limits(), five=L.five, today=totals({from:TODAY,to:TODAY,days:1}), st=streaks(), max=Math.max(...ps.map(p=>p.cost),1);
+    const ringHtml = five ? ring(L.pct!=null?L.pct/100:five.elapsed, L.pct!=null?Math.round(L.pct)+'%':fmtDur(five.left), L.pct!=null?'of your 5-hour limit':'left in this window')
+                          : ring(0,'Idle','no active window');
+    return head('Right now') + banner + `
+    <div class="now">
+      <section class="card" style="display:grid;gap:16px">
+        <header style="margin:0"><h3>5-hour window</h3><span class="small muted">${five?`${five.st.toLocaleTimeString('en-US',{hour:'numeric'})}–${five.en.toLocaleTimeString('en-US',{hour:'numeric'})}`:''}</span></header>
+        ${ringHtml}
+        <div class="kpis" style="grid-template-columns:1fr 1fr"><div class="kpi"><span class="eyebrow">Window tokens</span><span class="v" style="font-size:22px">${five?fmtTok(five.tokens):'0'}</span></div><div class="kpi"><span class="eyebrow">Window cost</span><span class="v" style="font-size:22px">${five?fmtUsd(five.cost):'$0.00'}</span></div></div>
+        <button class="btn" type="button" data-action="calibrate" ${five?'':'disabled'}>I hit my limit</button>
+      </section>
+      <div class="grid">
+        <div class="kpis">
+          <div class="kpi"><span class="eyebrow">Today</span><span class="v">${fmtUsd(today.cost)}</span><span class="h">${fmtDur(today.active)} active · ${today.sessions} sessions</span></div>
+          <div class="kpi"><span class="eyebrow">Last 7 days</span><span class="v">${fmtUsd(L.weekly.cost)}</span><span class="h">${fmtTok(L.weekly.tokens)} tokens</span></div>
+          <div class="kpi"><span class="eyebrow">Streak</span><span class="v">${st.cur} day${st.cur===1?'':'s'}</span><span class="h">longest ${st.longest}</span></div>
+        </div>
+        <section class="card"><header><h3>Where it went ${rangeWord()}</h3><span class="num">${fmtUsd(t.cost)}</span></header>
+          <div class="bars">${ps.slice(0,8).map(p=>`<a class="bar" href="#project-${p.p}" style="text-decoration:none;color:inherit"><div class="lab"><span>${esc(p.name)}</span><span class="num">${fmtUsd(p.cost)} <span class="muted small">· ${fmtDur(p.active)}</span></span></div><div class="track"><div class="fill" style="width:${p.cost/max*100}%"></div></div></a>`).join('') || `<p class="muted">No usage ${rangeWord()}.</p>`}</div>
+        </section>
+      </div>
+    </div>`;
+  }
+  // C — Digest
+  const mult=planMultiple(t.cost,R), top=ps[0], sumAll=ps.reduce((a,p)=>a+p.cost,0);
+  const strip=series({from:addDays(TODAY,-29),to:TODAY}), smax=Math.max(...strip.map(d=>d.cost),1);
+  return `<div class="head"><div class="titles"><span class="eyebrow">Digest</span></div><div class="controls">${rangePicker()}${syncPill()}</div></div>${banner}
+  <div class="digest">
+    <p class="lede">${t.sessions? `You spent <b>${fmtDur(t.active)}</b> with Claude Code ${rangeWord()}, across <b>${ps.length}</b> project${ps.length===1?'':'s'} and <b>${t.sessions}</b> sessions. At API prices that work is worth <b>${fmtUsd(t.cost)}</b>, about <b>${mult.toFixed(1)}×</b> what your ${S.plan.name} plan costs.${top?` Most of it went to <b>${esc(top.name)}</b>.`:''}` : `No Claude Code usage ${rangeWord()}. Pick a longer range, or run <b>claude-usage sync</b> on your Mac.`}</p>
+    ${ps.length?`<div class="receipt" aria-label="Cost by project">
+      <div class="eyebrow" style="text-align:center;margin-bottom:14px">${esc(R.k==='today'?dayLabel(TODAY,{weekday:'long',month:'long',day:'numeric'}):dayLabel(R.from,{month:'short',day:'numeric',year:'numeric'})+' – '+dayLabel(R.to,{month:'short',day:'numeric',year:'numeric'}))}</div>
+      ${ps.map(p=>`<a class="ln" href="#project-${p.p}" style="color:inherit;text-decoration:none"><span>${esc(p.name)} <span class="muted small">${fmtDur(p.active)}</span></span><span class="dots"></span><span>${fmtUsd(p.cost)}</span></a>`).join('')}
+      <div class="ln sub"><span>API-equivalent total</span><span class="dots"></span><span>${fmtUsd(sumAll)}</span></div>
+      <div class="ln"><span class="muted">${S.plan.name} plan, ${R.days>30?(R.days/30).toFixed(1)+' months':'1 month'}</span><span class="dots"></span><span class="muted">−${fmtUsd(S.plan.price*Math.max(1,R.days/30))}</span></div>
+      <div class="ln total"><span>Value over plan</span><span class="dots"></span><span>${fmtUsd(Math.max(0,sumAll-S.plan.price*Math.max(1,R.days/30)))}</span></div>
+    </div>`:''}
+    <section style="display:grid;gap:10px"><div class="head"><h3>Last 30 days</h3><a class="link small" href="#activity">Activity</a></div>
+      <div class="strip">${strip.map(d=>`<i style="background:${d.cost?`color-mix(in oklab,var(--accent) ${Math.round(25+d.cost/smax*75)}%,var(--surface-2))`:'var(--surface-2)'}" data-tip="${dayLabel(d.day,{weekday:'short',month:'short',day:'numeric'})}<br><b>${fmtUsd(d.cost)}</b>"></i>`).join('')}</div>
+      <div class="small muted" style="display:flex;justify-content:space-between"><span>${dayLabel(strip[0].day)}</span><span>Today</span></div></section>
+    <section style="display:grid;gap:12px"><h3>Models</h3>${modelBreakdown(t)}</section>
+  </div>`;
+}
+
+function vProjects(){
+  const R=range(), rows=projects(R), {key,dir}=S.sort;
+  rows.sort((a,b)=> key==='name'? dir*a.name.localeCompare(b.name) : dir*((a[key]>b[key])-(a[key]<b[key])) );
+  const total=rows.reduce((a,p)=>a+p.cost,0)||1, hiddenCount=S.hidden.size;
+  const th=(k,l,r)=>`<th class="${r?'r':''}"><button type="button" data-action="sort" data-k="${k}" ${key===k?`aria-sort="${dir<0?'descending':'ascending'}"`:''}>${l}${key===k?(dir<0?' ↓':' ↑'):''}</button></th>`;
+  return `<div class="head"><div class="titles"><span class="eyebrow">Projects</span><h1>${rows.length} projects</h1><span class="muted">Folders in the same git repo roll up into one project. Rename, merge or hide from a project’s page.</span></div><div class="controls">${rangePicker()}</div></div>
+  <section class="card"><div class="tbl-wrap"><table><thead><tr>${th('name','Project')}${th('cost','Cost',1)}${th('tok','Tokens',1)}${th('active','Active',1)}${th('sessions','Sessions',1)}${th('last','Last active',1)}</tr></thead><tbody>
+  ${rows.map(p=>`<tr class="click" data-href="#project-${p.p}"><td><span style="font-weight:500">${esc(p.name)}</span><span class="share" style="width:${Math.max(1,p.cost/total*100)}%"></span></td><td class="r num">${fmtUsd(p.cost)}</td><td class="r num">${fmtTok(p.tok)}</td><td class="r num">${fmtDur(p.active)}</td><td class="r num">${p.sessions}</td><td class="r num muted">${p.last?dayLabel(p.last):'—'}</td></tr>`).join('')}
+  </tbody></table></div>${hiddenCount?`<p class="small muted" style="margin:14px 0 0">${hiddenCount} hidden · <button class="link" type="button" data-action="unhideAll">Show all</button></p>`:''}</section>`;
+}
+
+function vProject(p){
+  if(D.projects[p]==null) return vMissing();
+  p=canon(p); const R=range(), t=totals(R,p), members=D.projects.map((x,i)=>i).filter(i=>canon(i)===p), recent=SESS.filter(s=>canon(s.p)===p).slice(0,8);
+  return `<div class="head"><div class="titles"><a class="link small" href="#projects">← Projects</a><h1>${esc(pname(p))}</h1><span class="muted small">${members.map(i=>esc(D.projects[i].path)).join(' · ')}</span></div>
+    <div class="controls">${rangePicker()}<button class="btn" type="button" data-action="rename" data-p="${p}">Rename</button><button class="btn" type="button" data-action="merge" data-p="${p}">Merge…</button><button class="btn ghost" type="button" data-action="hide" data-p="${p}">${S.hidden.has(p)?'Unhide':'Hide'}</button></div></div>
+  ${S.hidden.has(p)?`<div class="banner">This project is hidden from totals.</div>`:''}
+  <div class="kpis">
+    <div class="kpi"><span class="eyebrow">Cost</span><span class="v">${fmtUsd(t.cost)}</span><span class="h">${rangeWord()}</span></div>
+    <div class="kpi"><span class="eyebrow">Active time</span><span class="v">${fmtDur(t.active)}</span><span class="h">Claude worked ${fmtDur(t.claude)}</span></div>
+    <div class="kpi"><span class="eyebrow">Tokens</span><span class="v">${fmtTok(t.tok)}</span><span class="h">${fmtTok(t.i)} in · ${fmtTok(t.o)} out</span></div>
+    <div class="kpi"><span class="eyebrow">Subagent share</span><span class="v">${Math.round(t.sideShare*100)}%</span><span class="h">of this project’s cost</span></div>
+  </div>
+  <div class="grid g-2-1">
+    <section class="card"><header><h3>Daily cost</h3></header>${chart(barChart,[series(R,p),'cost'],210)}</section>
+    <section class="card"><header><h3>Models</h3></header>${modelBreakdown(t)}</section>
+  </div>
+  <section class="card"><header><h3>Recent sessions</h3><a class="link small" href="#sessions" data-action="filterProject" data-p="${p}">All sessions</a></header><div class="list">${recent.map(sessionRow).join('')||'<p class="muted">No sessions.</p>'}</div></section>`;
+}
+
+function vSessions(){
+  const R=range(), f=S.filters;
+  const rows=SESS.filter(s=>visible(s.p)&&inR(s.start.slice(0,10),R)&&(f.project===''||canon(s.p)===+f.project)&&(!f.family||s.models.some(m=>FAM(m)===f.family))&&s.cost>=f.minCost);
+  const projOpts=[...new Set(D.projects.map((x,i)=>canon(i)))].filter(p=>!S.hidden.has(p)).sort((a,b)=>pname(a).localeCompare(pname(b)));
+  return `<div class="head"><div class="titles"><span class="eyebrow">Sessions</span><h1>${rows.length} session${rows.length===1?'':'s'}</h1></div><div class="controls">${rangePicker()}</div></div>
+  <section class="card"><div class="form two" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:8px">
+    <label class="field">Project<select id="fProject" data-action="filter" data-k="project"><option value="">All projects</option>${projOpts.map(p=>`<option value="${p}" ${String(p)===String(f.project)?'selected':''}>${esc(pname(p))}</option>`).join('')}</select></label>
+    <label class="field">Model<select id="fFamily" data-action="filter" data-k="family"><option value="">All models</option>${FAMS.map(x=>`<option ${x===f.family?'selected':''}>${x}</option>`).join('')}</select></label>
+    <label class="field">Minimum cost<select id="fMin" data-action="filter" data-k="minCost">${[0,1,5,10,25].map(v=>`<option value="${v}" ${v===f.minCost?'selected':''}>${v?'$'+v+'+':'Any'}</option>`).join('')}</select></label>
+  </div><div class="list">${rows.slice(0,60).map(sessionRow).join('') || `<p class="muted" style="padding:12px 0">No sessions match. Try a longer range or clear a filter.</p>`}</div>${rows.length>60?`<p class="small muted">Showing 60 of ${rows.length}. The app loads more as you scroll.</p>`:''}</section>`;
+}
+
+function vSession(id){
+  const s=SESS.find(x=>x.id===id); if(!s) return vMissing();
+  const st=new Date(s.start), en=new Date(s.end), wall=(en-st)/1e3;
+  return `<div class="head"><div class="titles"><a class="link small" href="#sessions">← Sessions</a><h1>${esc(pname(canon(s.p)))}</h1>
+    <span class="muted">${st.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}, ${st.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})} – ${en.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}${s.branch&&s.branch!=='HEAD'?` · <span class="chip">${esc(s.branch)}</span>`:''}</span></div></div>
+  <div class="kpis">
+    <div class="kpi"><span class="eyebrow">Cost</span><span class="v">${fmtUsd(s.cost)}</span><span class="h">${s.calls} model calls</span></div>
+    <div class="kpi"><span class="eyebrow">Active time</span><span class="v">${fmtDur(s.active)}</span><span class="h">of ${fmtDur(wall)} open</span></div>
+    <div class="kpi"><span class="eyebrow">Claude working</span><span class="v">${fmtDur(s.claude)}</span><span class="h">${s.active?Math.round(s.claude/s.active*100):0}% of active time</span></div>
+    <div class="kpi"><span class="eyebrow">Tokens</span><span class="v">${fmtTok(s.tok)}</span><span class="h">subagents ${fmtUsd(s.side)}</span></div>
+  </div>
+  <section class="card"><header><h3>Time split</h3><span class="small muted">gaps over ${S.idle/60} min count as idle</span></header>
+    <div class="stack" style="height:14px"><span style="flex:${s.claude||.001};background:var(--accent)" data-tip="Claude working · ${fmtDur(s.claude)}"></span><span style="flex:${Math.max(0,s.active-s.claude)||.001};background:var(--s-sonnet)" data-tip="You (reading, typing) · ${fmtDur(s.active-s.claude)}"></span><span style="flex:${Math.max(0,wall-s.active)||.001};background:var(--surface-2)" data-tip="Idle · ${fmtDur(Math.max(0,wall-s.active))}"></span></div>
+    <div class="chips"><span class="chip"><span class="sw" style="background:var(--accent)"></span>Claude working ${fmtDur(s.claude)}</span><span class="chip"><span class="sw" style="background:var(--s-sonnet)"></span>You ${fmtDur(Math.max(0,s.active-s.claude))}</span><span class="chip"><span class="sw" style="background:var(--surface-2);outline:1px solid var(--line)"></span>Idle ${fmtDur(Math.max(0,wall-s.active))}</span></div>
+  </section>
+  <section class="card"><header><h3>Models used</h3></header><div class="chips">${s.models.map(m=>`<span class="chip"><span class="sw" style="background:${famColor(FAM(m))}"></span>${esc(m)}</span>`).join('')}</div>
+    <p class="small muted" style="margin:12px 0 0">Per-call timeline (tokens and cost for each model call) appears here in the real app.</p></section>`;
+}
+
+function vActivity(){
+  const st=streaks(), g=D.hourWeekday, wk=g.map(r=>r.reduce((a,b)=>a+b,0)), hr=Array.from({length:24},(_,h)=>g.reduce((a,r)=>a+r[h],0));
+  const days=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'], bh=hr.indexOf(Math.max(...hr));
+  return `<div class="head"><div class="titles"><span class="eyebrow">Activity</span><h1>When you work with Claude</h1></div>${syncPill()}</div>
+  <div class="kpis">
+    <div class="kpi"><span class="eyebrow">Current streak</span><span class="v">${st.cur} day${st.cur===1?'':'s'}</span><span class="h">${st.cur?'keep it going':'starts with your next session'}</span></div>
+    <div class="kpi"><span class="eyebrow">Longest streak</span><span class="v">${st.longest} days</span><span class="h">${st.days} active days in total</span></div>
+    <div class="kpi"><span class="eyebrow">Busiest day</span><span class="v">${days[wk.indexOf(Math.max(...wk))].slice(0,3)}</span><span class="h">by tokens, all time</span></div>
+    <div class="kpi"><span class="eyebrow">Busiest hour</span><span class="v">${String(bh).padStart(2,'0')}:00</span><span class="h">${D.tz} time</span></div>
+  </div>
+  <section class="card"><header><h3>Last 12 months</h3><span class="small muted">daily API-equivalent cost</span></header>${heatmap()}</section>
+  <section class="card"><header><h3>Hour of day × weekday</h3><span class="small muted">tokens, all time</span></header>${chart((W)=>hourGrid(W),[],210)}</section>`;
+}
+
+function vPreferences(){
+  const unpriced=[...new Set(ROWS.map(r=>r.model))].filter(m=>!priceFor(m));
+  return `<div class="head"><div class="titles"><span class="eyebrow">Settings</span><h1>Settings</h1></div></div>
+  <section class="card"><header><h3>Plan</h3><span class="small muted">used for “plan value”</span></header>
+    <div class="form two"><label class="field">Plan<select id="planName" data-action="plan">${[['Pro',20],['Max 5x',100],['Max 20x',200]].map(([n,p])=>`<option value="${n}|${p}" ${S.plan.name===n?'selected':''}>${n} · $${p}/month</option>`).join('')}</select></label>
+    <label class="field">Monthly price (USD)<input id="planPrice" type="number" min="0" step="1" value="${S.plan.price}" data-action="planPrice"></label></div></section>
+  <section class="card"><header><h3>Preferences</h3></header>
+    <div class="form two"><label class="field">Idle cutoff<select id="idle" data-action="idle">${[120,300,600,900].map(v=>`<option value="${v}" ${S.idle===v?'selected':''}>${v/60} minutes</option>`).join('')}</select><span class="small muted">Applies to future syncs. Run <code>claude-usage sync --full</code> to recompute history.</span></label>
+    <label class="field">Time zone<input id="tz" value="${esc(D.tz)}" readonly></label>
+    <div class="field">Theme<div class="seg" role="group" aria-label="Theme">${[['system','System'],['light','Light'],['dark','Dark']].map(([k,l])=>`<button type="button" data-action="theme" data-k="${k}" aria-pressed="${S.theme===k}">${l}</button>`).join('')}</div></div></div></section>
+  <section class="card"><header><h3>Model prices</h3><span class="small muted">USD per million tokens · edits recalculate all history</span></header>
+    ${unpriced.length?`<div class="banner" style="margin-bottom:12px">No price for ${unpriced.map(esc).join(', ')}.</div>`:''}
+    <div class="tbl-wrap"><table><thead><tr><th>Model prefix</th><th class="r">Input</th><th class="r">Output</th><th class="r">Cache read</th><th class="r">Write 5m</th><th class="r">Write 1h</th></tr></thead><tbody>
+    ${Object.entries(S.prices).map(([k,v])=>`<tr><td><code>${esc(k)}</code></td>${v.map((x,i)=>`<td class="r"><input id="pr-${esc(k)}-${i}" aria-label="${esc(k)} price ${i}" data-action="price" data-k="${esc(k)}" data-i="${i}" type="number" step="0.01" min="0" value="${x}" style="width:76px;text-align:right;background:transparent;border:1px solid var(--line);border-radius:6px;padding:4px 6px" class="num"></td>`).join('')}</tr>`).join('')}
+    </tbody></table></div><p class="small muted" style="margin:10px 0 0">Fast mode is billed at 2× these rates.</p></section>
+  <section class="card"><header><h3>Devices</h3><button class="btn" type="button" data-action="newToken">Create device token</button></header>
+    <div class="list"><div class="row"><span class="t">This Mac</span><span class="m">Last sync ${fmtRel(LAST_SYNC)}</span><span class="v"><button class="link" type="button" data-action="toast" data-msg="Token revoked (prototype)">Revoke</button></span></div>
+    ${S.tokens.map(t=>`<div class="row"><span class="t">${esc(t.name)}</span><span class="m">Never synced</span><span class="v"><button class="link" type="button" data-action="toast" data-msg="Token revoked (prototype)">Revoke</button></span></div>`).join('')}</div></section>
+  <section class="card"><header><h3>Sign-in</h3></header>
+    <div class="list"><div class="row"><span class="t">Passkey · iPhone</span><span class="m">Face ID · added Nov 28</span><span class="v"><button class="link" type="button" data-action="toast" data-msg="Passkey removed (prototype)">Remove</button></span></div>
+    <div class="row"><span class="t">Password</span><span class="m">Fallback for devices without your passkey</span><span class="v"><button class="link" type="button" data-action="toast" data-msg="Opens change-password form">Change</button></span></div></div>
+    <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn" type="button" data-action="toast" data-msg="Passkey prompt would open here">Add passkey</button><button class="btn ghost" type="button" data-action="signout">Sign out</button></div></section>
+  ${S.calib.length?`<section class="card"><header><h3>Limit calibrations</h3><button class="link" type="button" data-action="clearCalib">Clear</button></header><p class="muted" style="margin:0">${S.calib.map(fmtTok).join(', ')} tokens</p></section>`:''}`;
+}
+
+function vSignin(){
+  return `<div class="signin"><div class="box">
+    <span class="mark" style="width:48px;height:48px;border-radius:12px;margin:0 auto"><svg width="26" height="26" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="9" width="3" height="5" rx="1" fill="var(--accent-ink)"/><rect x="6.5" y="6" width="3" height="8" rx="1" fill="var(--accent-ink)"/><rect x="11" y="2" width="3" height="12" rx="1" fill="var(--accent-ink)"/></svg></span>
+    <div style="display:grid;gap:6px"><h1>Usage Overview</h1><p class="muted" style="margin:0">Your Claude Code usage, synced from your Mac.</p></div>
+    <button class="btn primary" type="button" data-action="signin" style="min-height:46px">Continue with passkey</button>
+    <form id="pwForm" class="form" style="text-align:left"><label class="field">Password<input id="pw" type="password" autocomplete="current-password" placeholder="At least 12 characters"></label><button class="btn" type="submit">Sign in with password</button></form>
+    <p class="small muted">Prototype: either button signs you in.</p></div></div>`;
+}
+const vMissing = () => `<div class="head"><div class="titles"><h1>Not found</h1><a class="link" href="#overview">Back to Overview</a></div></div>`;
+
+/* ---------- router & render ---------- */
+function route(){ return (location.hash||'#overview').slice(1) || 'overview'; }
+function render(){
+  const r=route(); CHARTS.clear(); chartSeq=0;
+  const signin = r==='signin' || !S.signedIn;
+  document.querySelector('.side').hidden = signin; document.getElementById('tabs').hidden = signin;
+  document.querySelector('main').style.marginLeft = signin?'0':''; document.querySelector('main').style.padding = signin?'0':'';
+  const base=r.split('-')[0], sec = base==='project'?'projects':base==='session'?'sessions':base;
+  const navHtml=NAV.map(([k,l])=>`<a href="#${k}" ${sec===k?'aria-current="page"':''}>${ICONS[k]}<span>${l}</span></a>`).join('');
+  document.getElementById('nav').innerHTML=navHtml; document.getElementById('tabs').innerHTML=navHtml;
+  document.getElementById('sideSync').innerHTML=`Last sync ${fmtRel(LAST_SYNC)}`;
+  const v = signin? vSignin() : r==='overview'?vOverview() : r==='projects'?vProjects() : r.startsWith('project-')?vProject(+r.slice(8)) : r==='sessions'?vSessions() : r.startsWith('session-')?vSession(r.slice(8)) : r==='activity'?vActivity() : r==='preferences'?vPreferences() : vMissing();
+  const view=document.getElementById('view'); view.innerHTML=v; view.classList.remove('view'); void view.offsetWidth; view.classList.add('view');
+  const sw=document.getElementById('switcher'); sw.hidden = signin || r!=='overview';
+  const cur=VARIANTS.find(x=>x[0]===S.variant); document.getElementById('variantLabel').textContent=`${cur[0]} · ${cur[1]}`;
+  drawCharts(); const hs=document.getElementById('heatScroll'); if(hs) hs.scrollLeft=hs.scrollWidth;
+  const pf=document.getElementById('pwForm'); if(pf) pf.onsubmit=e=>{e.preventDefault(); S.signedIn=true; location.hash='#overview'; render();};
+}
+function applyTheme(){ const el=document.documentElement; if(S.theme==='system') el.removeAttribute('data-theme'); else el.setAttribute('data-theme',S.theme); }
+function toast(msg){ const t=document.createElement('div'); t.className='toast'; t.textContent=msg; t.setAttribute('role','status'); document.body.appendChild(t); setTimeout(()=>t.remove(),2200); }
+function modal(html, onOk){
+  const o=document.createElement('div'); o.className='overlay'; o.innerHTML=`<div class="modal" role="dialog" aria-modal="true">${html}<div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn ghost" type="button" data-m="cancel">Cancel</button>${onOk?'<button class="btn primary" type="button" data-m="ok">Save</button>':''}</div></div>`;
+  document.body.appendChild(o); const close=()=>o.remove(); o.addEventListener('click',e=>{ if(e.target===o||e.target.dataset.m==='cancel') close(); if(e.target.dataset.m==='ok'){ onOk(o); close(); render(); } });
+  o.querySelector('input,select,button')?.focus(); return o;
+}
+
+document.addEventListener('click', e=>{
+  const tr=e.target.closest('tr[data-href]'); if(tr){ location.hash=tr.dataset.href; return; }
+  const b=e.target.closest('[data-action]'); if(!b || b.tagName==='SELECT' || b.tagName==='INPUT') return;
+  const a=b.dataset.action, k=b.dataset.k, p=b.dataset.p!=null?+b.dataset.p:null;
+  if(a==='range'){ S.range=k; store.set('range',k); render(); }
+  else if(a==='metric'){ S.metric=k; render(); }
+  else if(a==='variant'){ cycle(+b.dataset.dir); }
+  else if(a==='sort'){ S.sort = S.sort.key===k? {key:k,dir:-S.sort.dir} : {key:k,dir:k==='name'?1:-1}; render(); }
+  else if(a==='theme'){ S.theme=k; store.set('theme',k); applyTheme(); render(); }
+  else if(a==='calibrate'){ const L=limits(); if(L.five){ S.calib.push(L.five.tokens); toast(`Recorded: limit hit at ${fmtTok(L.five.tokens)} tokens`); render(); } }
+  else if(a==='clearCalib'){ S.calib=[]; render(); }
+  else if(a==='hide'){ S.hidden.has(p)?S.hidden.delete(p):S.hidden.add(p); toast(S.hidden.has(p)?'Hidden from totals':'Visible again'); render(); }
+  else if(a==='unhideAll'){ S.hidden.clear(); render(); }
+  else if(a==='filterProject'){ S.filters.project=String(p); }
+  else if(a==='rename'){ modal(`<h2>Rename project</h2><label class="field">Name<input id="renameInput" value="${esc(pname(p))}"></label>`, o=>{ const v=o.querySelector('input').value.trim(); if(v) S.names[p]=v; }); }
+  else if(a==='merge'){ const opts=[...new Set(D.projects.map((x,i)=>canon(i)))].filter(q=>q!==p);
+    modal(`<h2>Merge ${esc(pname(p))} into…</h2><p class="muted" style="margin:0">Totals and sessions move to the project you pick. You can undo this later.</p><label class="field">Target project<select id="mergeSel">${opts.map(q=>`<option value="${q}">${esc(pname(q))}</option>`).join('')}</select></label>`,
+      o=>{ const q=+o.querySelector('select').value; S.merged[p]=q; toast(`Merged into ${pname(q)}`); location.hash='#project-'+q; }); }
+  else if(a==='newToken'){ const tok='cuo_'+Array.from(crypto.getRandomValues(new Uint8Array(18)),x=>x.toString(36).padStart(2,'0')).join('').slice(0,32);
+    S.tokens.push({name:'New device'}); render();
+    const o=modal(`<h2>Device token</h2><p class="muted" style="margin:0">Copy it now. It won’t be shown again.</p><div class="token" id="tokVal">${tok}</div><p class="small muted" style="margin:0">Then on that Mac run:</p><div class="token">claude-usage login --url ${esc(location.origin==='null'?'https://your-app.vercel.app':location.origin)}</div><button class="btn" type="button" id="copyTok">Copy token</button>`);
+    o.querySelector('#copyTok').onclick=()=>navigator.clipboard?.writeText(tok).then(()=>toast('Copied'),()=>{ const r=document.createRange(); r.selectNodeContents(o.querySelector('#tokVal')); getSelection().removeAllRanges(); getSelection().addRange(r); }); }
+  else if(a==='signout'){ S.signedIn=false; location.hash='#signin'; render(); }
+  else if(a==='signin'){ S.signedIn=true; location.hash='#overview'; render(); }
+  else if(a==='toast'){ toast(b.dataset.msg); }
+});
+document.addEventListener('change', e=>{
+  const el=e.target, a=el.dataset.action; if(!a) return;
+  if(a==='filter'){ S.filters[el.dataset.k] = el.dataset.k==='minCost'? +el.value : el.value; render(); }
+  else if(a==='plan'){ const [n,pr]=el.value.split('|'); S.plan={name:n,price:+pr}; render(); }
+  else if(a==='planPrice'){ S.plan.price=Math.max(0,+el.value||0); render(); }
+  else if(a==='idle'){ S.idle=+el.value; toast('Saved. Run claude-usage sync --full to recompute.'); }
+  else if(a==='price'){ S.prices[el.dataset.k][+el.dataset.i]=Math.max(0,+el.value||0); toast('Price saved. History recalculated.'); }
+});
+function cycle(dir){ const i=VARIANTS.findIndex(v=>v[0]===S.variant); S.variant=VARIANTS[(i+dir+VARIANTS.length)%VARIANTS.length][0]; store.set('variant',S.variant); render(); }
+document.addEventListener('keydown', e=>{ if(route()!=='overview' || e.target.closest('input,textarea,select,[contenteditable]')) return; if(e.key==='ArrowLeft') cycle(-1); if(e.key==='ArrowRight') cycle(1); });
+const tip=document.getElementById('tip');
+document.addEventListener('pointermove', e=>{ const t=e.target.closest?.('[data-tip]'); if(!t){ tip.hidden=true; return; } tip.innerHTML=t.dataset.tip; tip.hidden=false;
+  const w=tip.offsetWidth, h=tip.offsetHeight; tip.style.left=Math.min(innerWidth-w-8,Math.max(8,e.clientX-w/2))+'px'; tip.style.top=Math.max(8,e.clientY-h-14)+'px'; });
+let rz; addEventListener('resize',()=>{ clearTimeout(rz); rz=setTimeout(drawCharts,120); });
+addEventListener('hashchange', render);
+applyTheme(); render();
+</script>

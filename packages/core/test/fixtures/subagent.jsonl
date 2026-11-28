@@ -1,0 +1,2 @@
+{"type":"user","timestamp":"2026-11-28T10:00:15.000Z","sessionId":"s-basic","cwd":"/tmp/proj","isSidechain":true,"message":{"role":"user","content":"x"}}
+{"type":"assistant","timestamp":"2026-11-28T10:00:25.000Z","sessionId":"s-basic","cwd":"/tmp/proj","isSidechain":true,"requestId":"req_C","message":{"id":"msg_C","model":"claude-haiku-5-5","role":"assistant","content":[],"usage":{"input_tokens":11,"output_tokens":12,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}
