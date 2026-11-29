@@ -2,6 +2,7 @@ import 'server-only';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
+import { pickClientIp } from '@/lib/client-ip';
 import { getSetting } from '@/lib/settings';
 import { SESSION_COOKIE, SESSION_DAYS, createSessionToken, verifySessionToken } from '@/lib/session';
 
@@ -31,6 +32,5 @@ export async function endSession(): Promise<void> {
 }
 
 export async function clientIp(): Promise<string> {
-  const h = await headers();
-  return h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'local';
+  return pickClientIp(await headers());
 }

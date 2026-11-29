@@ -6,6 +6,7 @@ import { openChallenge, sealChallenge, verifyAuthentication } from '../src/lib/p
 import { changePassword } from '../src/lib/preferences.ts';
 import { getSetting } from '../src/lib/settings.ts';
 import { checkPassword, completeSetup, isSetUp, setPassword } from '../src/lib/password.ts';
+import { pickClientIp } from '../src/lib/client-ip.ts';
 import { createSessionToken, verifySessionToken } from '../src/lib/session.ts';
 import { makeTestDb } from './db.ts';
 
@@ -27,6 +28,18 @@ describe('session token', () => {
     expect(await verifySessionToken(foreign)).toBe(false);
     const expired = await new SignJWT({ sub: 'owner' }).setProtectedHeader({ alg: 'HS256' }).setExpirationTime(Math.floor(Date.now() / 1000) - 10).sign(new TextEncoder().encode(process.env.SESSION_SECRET));
     expect(await verifySessionToken(expired)).toBe(false);
+  });
+});
+
+describe('pickClientIp', () => {
+  const h = (o: Record<string, string>) => new Headers(o);
+  it('prefers the IP Vercel sets and ignores a spoofed x-forwarded-for', () => {
+    expect(pickClientIp(h({ 'x-vercel-forwarded-for': '9.9.9.9', 'x-forwarded-for': '1.1.1.1, 9.9.9.9' }))).toBe('9.9.9.9');
+  });
+  it('falls back to x-real-ip, then the right-most forwarded entry', () => {
+    expect(pickClientIp(h({ 'x-real-ip': '8.8.8.8', 'x-forwarded-for': '1.1.1.1' }))).toBe('8.8.8.8');
+    expect(pickClientIp(h({ 'x-forwarded-for': '1.1.1.1, 7.7.7.7' }))).toBe('7.7.7.7');
+    expect(pickClientIp(h({}))).toBe('local');
   });
 });
 
@@ -68,6 +81,26 @@ describe('password', () => {
     for (let i = 0; i < 5; i++) expect(await checkPassword(db, '2.2.2.2', 'nope nope nope')).toBe('bad');
     expect(await checkPassword(db, '2.2.2.2', 'correct horse battery')).toBe('locked');
     expect(await checkPassword(db, '3.3.3.3', 'correct horse battery')).toBe('ok');
+  });
+
+  it('parallel wrong guesses cannot get past the per-ip limit', async () => {
+    await setPassword(db, 'correct horse battery');
+    const results = await Promise.all(Array.from({ length: 20 }, () => checkPassword(db, '4.4.4.4', 'wrong guess here')));
+    expect(results.filter((r) => r === 'bad').length).toBeLessThanOrEqual(5);
+  });
+
+  it('locks the account after 20 failures from many ips', async () => {
+    await setPassword(db, 'correct horse battery');
+    for (let i = 0; i < 20; i++) expect(await checkPassword(db, `10.0.0.${i}`, 'wrong guess here')).toBe('bad');
+    expect(await checkPassword(db, '10.0.1.1', 'correct horse battery')).toBe('locked');
+  });
+
+  it('only one of two simultaneous setups wins', async () => {
+    const results = await Promise.allSettled([
+      completeSetup(db, 'first owner password', 'UTC'),
+      completeSetup(db, 'second owner password', 'UTC'),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
   });
 
   it('setup works once', async () => {
