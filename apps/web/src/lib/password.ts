@@ -30,11 +30,15 @@ export async function completeSetup(db: Db, password: string, timezone: string):
 
 export async function checkPassword(db: Db, ip: string, password: string): Promise<'ok' | 'bad' | 'locked'> {
   // Record the attempt before checking it, so parallel guesses all count against the limit.
-  await db.insert(loginAttempts).values({ ip });
+  const [attempt] = await db.insert(loginAttempts).values({ ip }).returning({ id: loginAttempts.id });
   const since = new Date(Date.now() - WINDOW_MS);
   const [perIp] = await db.select({ n: count() }).from(loginAttempts).where(and(eq(loginAttempts.ip, ip), gt(loginAttempts.at, since)));
   const [all] = await db.select({ n: count() }).from(loginAttempts).where(gt(loginAttempts.at, since));
-  if ((perIp?.n ?? 0) > MAX_FAILURES || (all?.n ?? 0) > MAX_GLOBAL_FAILURES) return 'locked';
+  if ((perIp?.n ?? 0) > MAX_FAILURES || (all?.n ?? 0) > MAX_GLOBAL_FAILURES) {
+    // A rejected attempt is never checked, so it must not keep the lock going: it expires 15 minutes after the last real failure.
+    await db.delete(loginAttempts).where(eq(loginAttempts.id, attempt!.id));
+    return 'locked';
+  }
   const stored = await getSetting(db, 'password_hash');
   if (stored && (await verify(stored, password))) {
     await db.delete(loginAttempts); // the owner proved who they are: clear the counters

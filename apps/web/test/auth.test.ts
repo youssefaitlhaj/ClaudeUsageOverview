@@ -1,7 +1,7 @@
 import { SignJWT } from 'jose';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.ts';
-import { passkeys } from '../src/db/schema.ts';
+import { loginAttempts, passkeys } from '../src/db/schema.ts';
 import { openChallenge, sealChallenge, verifyAuthentication } from '../src/lib/passkeys.ts';
 import { changePassword } from '../src/lib/preferences.ts';
 import { getSetting } from '../src/lib/settings.ts';
@@ -93,6 +93,13 @@ describe('password', () => {
     await setPassword(db, 'correct horse battery');
     for (let i = 0; i < 20; i++) expect(await checkPassword(db, `10.0.0.${i}`, 'wrong guess here')).toBe('bad');
     expect(await checkPassword(db, '10.0.1.1', 'correct horse battery')).toBe('locked');
+  });
+
+  it('attempts rejected while locked do not extend the lockout', async () => {
+    await setPassword(db, 'correct horse battery');
+    for (let i = 0; i < 20; i++) await checkPassword(db, `10.0.0.${i}`, 'wrong guess here');
+    for (let i = 0; i < 10; i++) expect(await checkPassword(db, '10.0.2.1', 'wrong guess here')).toBe('locked');
+    expect(await db.select().from(loginAttempts)).toHaveLength(20);
   });
 
   it('only one of two simultaneous setups wins', async () => {
